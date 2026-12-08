@@ -13,6 +13,17 @@ export function packageFormat(bytes) {
   return magic === 'CNT' ? 'ps4' : magic === 'FIH' ? 'ps5' : null;
 }
 
+// The releases pickRelease looks at: GitHub's order (newest first, as its own "Latest" goes), drafts left out, and
+// only full releases when the repository has any among those read, as GitHub's "Latest" does. PS5 Cleanup's
+// read-only test pre-release and its v1.2 came from one commit, and the pre-release was listed (JobeesLair-Homebrew#1).
+// A repository that publishes only pre-releases keeps them. Not re-sorted by publish date: a project's side releases
+// (Codex-PS5's portal-* tarballs, published hours after its build) would then lead and hide the build.
+export function releaseOrder(releases) {
+  const live = releases.filter((release) => !release.draft);
+  const full = live.filter((release) => !release.prerelease);
+  return full.length ? full : live;
+}
+
 // The release to list and its files. `releases` are the repository's newest first, drafts left out;
 // `filesOf(release)` resolves to { files, refused }: the files the console can use, and a line for each one
 // that looked like a console file but was not (a stand-in, not a package). A release whose console files

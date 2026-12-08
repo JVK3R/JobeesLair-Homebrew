@@ -1,7 +1,7 @@
 // tools/release-files.mjs: stand-in files, package formats, which release is listed, helpers last. Run: npm test
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { MIN_FILE, helpersLast, packageFormat, pickRelease } from '../tools/release-files.mjs';
+import { MIN_FILE, helpersLast, packageFormat, pickRelease, releaseOrder } from '../tools/release-files.mjs';
 
 const bytes = (text) => Buffer.from(text, 'latin1');
 
@@ -66,4 +66,26 @@ test('archives built for a computer stay out: by name, or by a Mac app inside (O
     assert.ok(!PC_ARCHIVE.test(name), name);
   assert.ok(desktopBundle(['Orbit Zero.app/Contents/Info.plist', 'Orbit Zero.app/Contents/Resources/orbit/orbit_store.elf']));
   assert.ok(!desktopBundle(['payload/orbit_store.elf', 'readme.txt', 'Apps/app.json']));
+});
+
+
+test('releases in order: GitHub\'s order, full releases only when there are any, drafts never (issue #1)', () => {
+  // PS5 Cleanup: a read-only test pre-release and v1.2 made from one commit; GitHub gave the pre-release first.
+  const order = releaseOrder([
+    { tag_name: 'wegdiagnose-13x', prerelease: true },
+    { tag_name: 'v1.2', prerelease: false },
+    { tag_name: 'v1.3-draft', draft: true },
+    { tag_name: 'v1.1', prerelease: false },
+  ]);
+  assert.deepEqual(order.map((r) => r.tag_name), ['v1.2', 'v1.1']);
+  // A project with only pre-releases keeps them in GitHub's order: Codex-PS5's build ahead of its portal-*
+  // tarballs published later the same day.
+  const onlyPre = releaseOrder([
+    { tag_name: 'v0.0.5', prerelease: true, published_at: '2026-11-01T08:00:00Z' },
+    { tag_name: 'portal-6187e39', prerelease: true, published_at: '2026-11-01T20:00:00Z' },
+    { tag_name: 'v0.0.4', prerelease: true, draft: false },
+  ]);
+  assert.deepEqual(onlyPre.map((r) => r.tag_name), ['v0.0.5', 'portal-6187e39', 'v0.0.4']);
+  assert.deepEqual(releaseOrder([]), []);
+  assert.deepEqual(releaseOrder([{ tag_name: 'd', draft: true }]), []);
 });

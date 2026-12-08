@@ -8,7 +8,8 @@
 //   node tools/homebrew/build-index.mjs            (GITHUB_TOKEN or GH_TOKEN raises GitHub's rate limit)
 //
 // For each repository:
-//   - the release: the newest one that is not a draft (many PS5 projects only publish pre-releases), or the
+//   - the release: the newest full release, or the newest pre-release when a project publishes only those
+//     (releaseOrder; many PS5 projects do), never a draft; or the
 //     one before it when every console file in it is a stand-in (tools/release-files.mjs: smaller than 1 KiB,
 //     or a .pkg that does not start like a PS4 or PS5 package);
 //   - its files, sorted into what the console can do with them: a disk image ShadowMount+ mounts
@@ -38,7 +39,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
-import { MIN_FILE, PC_ARCHIVE, desktopBundle, helpersLast, packageFormat, pickRelease } from './release-files.mjs';
+import { MIN_FILE, PC_ARCHIVE, desktopBundle, helpersLast, packageFormat, pickRelease, releaseOrder } from './release-files.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const SOURCES = path.join(ROOT, 'sources.json');
@@ -465,7 +466,7 @@ async function build(source) {
   if (!repo) return { skip: 'repository not found' };
   const full = repo.full_name;
   if (excluded.has(lower(full))) return { skip: 'excluded' };
-  const releases = ((await api(`/repos/${full}/releases?per_page=6`)) || []).filter((r) => !r.draft);
+  const releases = releaseOrder((await api(`/repos/${full}/releases?per_page=6`)) || []);
   if (!releases.length) return { skip: 'no release' };
   const keep = source.files ? new RegExp(source.files, 'i') : null;
   const picked = await pickRelease(releases, async (candidate) => {
