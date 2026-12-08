@@ -13,15 +13,17 @@ export function packageFormat(bytes) {
   return magic === 'CNT' ? 'ps4' : magic === 'FIH' ? 'ps5' : null;
 }
 
-// The releases pickRelease looks at: GitHub's order (newest first, as its own "Latest" goes), drafts left out, and
-// only full releases when the repository has any among those read, as GitHub's "Latest" does. PS5 Cleanup's
-// read-only test pre-release and its v1.2 came from one commit, and the pre-release was listed (JobeesLair-Homebrew#1).
-// A repository that publishes only pre-releases keeps them. Not re-sorted by publish date: a project's side releases
-// (Codex-PS5's portal-* tarballs, published hours after its build) would then lead and hide the build.
+// The releases pickRelease looks at: GitHub's order (newest first), drafts left out, and pre-releases left out when
+// the repository has a full release published at the same time or after them. PS5 Cleanup's read-only test
+// pre-release and its v1.2 came from one commit and v1.2 was published 9 hours later, yet the pre-release was listed
+// (JobeesLair-Homebrew#1). A pre-release newer than every full release stays listed: the PS5 app offers any other tag
+// as an update, so dropping one would offer an older version to everyone who installed it. Not re-sorted by publish
+// date: a project's side releases published later the same day (Codex-PS5's portal-* tarballs) would hide its build.
 export function releaseOrder(releases) {
+  const when = (release) => Date.parse(release.published_at || release.created_at || '') || 0;
   const live = releases.filter((release) => !release.draft);
-  const full = live.filter((release) => !release.prerelease);
-  return full.length ? full : live;
+  const newestFull = Math.max(0, ...live.filter((release) => !release.prerelease).map(when));
+  return live.filter((release) => !release.prerelease || when(release) > newestFull);
 }
 
 // The release to list and its files. `releases` are the repository's newest first, drafts left out;

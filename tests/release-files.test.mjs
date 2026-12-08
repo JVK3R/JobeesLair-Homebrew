@@ -69,23 +69,31 @@ test('archives built for a computer stay out: by name, or by a Mac app inside (O
 });
 
 
-test('releases in order: GitHub\'s order, full releases only when there are any, drafts never (issue #1)', () => {
-  // PS5 Cleanup: a read-only test pre-release and v1.2 made from one commit; GitHub gave the pre-release first.
-  const order = releaseOrder([
-    { tag_name: 'wegdiagnose-13x', prerelease: true },
-    { tag_name: 'v1.2', prerelease: false },
-    { tag_name: 'v1.3-draft', draft: true },
-    { tag_name: 'v1.1', prerelease: false },
+test('releases in order: a pre-release superseded by a full release is left out, a newer one stays (issue #1)', () => {
+  // PS5 Cleanup: a read-only test pre-release and v1.2 from one commit; GitHub gave the pre-release first, and
+  // v1.2 was published hours after it.
+  const cleanup = releaseOrder([
+    { tag_name: 'wegdiagnose-13x', prerelease: true, created_at: '2026-11-18T06:08:29Z', published_at: '2026-11-18T06:10:00Z' },
+    { tag_name: 'v1.2', created_at: '2026-11-18T06:08:29Z', published_at: '2026-11-18T15:20:00Z' },
+    { tag_name: 'v1.3', draft: true, created_at: '2026-11-19T00:00:00Z' },
+    { tag_name: 'v1.1', published_at: '2026-11-01T00:00:00Z' },
   ]);
-  assert.deepEqual(order.map((r) => r.tag_name), ['v1.2', 'v1.1']);
-  // A project with only pre-releases keeps them in GitHub's order: Codex-PS5's build ahead of its portal-*
-  // tarballs published later the same day.
+  assert.deepEqual(cleanup.map((r) => r.tag_name), ['v1.2', 'v1.1']);
+  // A pre-release newer than every full release stays first: dropping it would offer an older version as an
+  // update to everyone who installed it (Mandrake 1.8.1 over 1.6.1). Older pre-releases between full ones go.
+  const newer = releaseOrder([
+    { tag_name: '1.8.1', prerelease: true, published_at: '2026-12-01T00:00:00Z' },
+    { tag_name: '1.6.1', published_at: '2026-11-20T00:00:00Z' },
+    { tag_name: '1.6.0-beta', prerelease: true, published_at: '2026-11-10T00:00:00Z' },
+    { tag_name: '1.5', published_at: '2026-11-01T00:00:00Z' },
+  ]);
+  assert.deepEqual(newer.map((r) => r.tag_name), ['1.8.1', '1.6.1', '1.5']);
+  // Only pre-releases: all kept in GitHub's order (Codex-PS5's build ahead of its portal-* tarball).
   const onlyPre = releaseOrder([
     { tag_name: 'v0.0.5', prerelease: true, published_at: '2026-11-01T08:00:00Z' },
     { tag_name: 'portal-6187e39', prerelease: true, published_at: '2026-11-01T20:00:00Z' },
-    { tag_name: 'v0.0.4', prerelease: true, draft: false },
   ]);
-  assert.deepEqual(onlyPre.map((r) => r.tag_name), ['v0.0.5', 'portal-6187e39', 'v0.0.4']);
+  assert.deepEqual(onlyPre.map((r) => r.tag_name), ['v0.0.5', 'portal-6187e39']);
   assert.deepEqual(releaseOrder([]), []);
   assert.deepEqual(releaseOrder([{ tag_name: 'd', draft: true }]), []);
 });
