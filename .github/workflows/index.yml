@@ -33,7 +33,7 @@ jobs:
         with:
           node-version: 22
       - name: Archive lister (for .7z and .tar.gz releases)
-        run: sudo apt-get install -y --no-install-recommends libarchive-tools
+        run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends libarchive-tools
       - uses: actions/cache@v4
         with:
           path: cache.json
