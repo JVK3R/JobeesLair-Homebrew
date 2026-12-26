@@ -5,11 +5,18 @@ name: homebrew index
 # commits it when what it lists changed. The repositories come from nexgen999's PS5 Repository List (read live;
 # it updates every hour) and sources.json. Jobee'sLair reads the result from raw.githubusercontent.com, so a new
 # release of a listed app, or a new app on the list, reaches consoles the same day. The builder's cache (README
-# and tree reads, archive listings, image checks) is kept in the Actions cache, not in the repository.
+# and tree reads, archive listings, image checks) is kept in the Actions cache, not in the repository. Projects sent in
+# on jobees.org and approved are added too (tools/submissions.mjs); approving one starts this with "submissions" on,
+# which reads only those.
 on:
   schedule:
     - cron: '23 */6 * * *'
   workflow_dispatch:
+    inputs:
+      submissions:
+        description: Only the projects approved on the dashboard (quick)
+        type: boolean
+        default: false
   push:
     branches: [main]
     paths:
@@ -29,10 +36,14 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: main  # as it is when this run starts: one that waited for another builds on what that one committed
       - uses: actions/setup-node@v4
         with:
           node-version: 22
       - name: Archive lister (for .7z and .tar.gz releases)
+        # The runner's package lists are as old as its image: without the update an older version is asked for, and is gone
+        # (every run from 2026-12-19 on stopped here).
         run: sudo apt-get update -q && sudo apt-get install -y --no-install-recommends libarchive-tools
       - uses: actions/cache@v4
         with:
@@ -42,15 +53,22 @@ jobs:
       - name: Build the index
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node tools/build-index.mjs
+          APPROVALS_KEY: ${{ secrets.APPROVALS_KEY }}
+          SUBMISSIONS_REPORT: ${{ runner.temp }}/submissions-report.json
+        run: node tools/build-index.mjs ${{ inputs.submissions && '--submissions' || '' }}
       - name: Commit it when it changed
         run: |
-          if git diff --quiet -- index.json; then echo "Nothing new."; exit 0; fi
+          if [ -z "$(git status --porcelain -- index.json submissions.json)" ]; then echo "Nothing new."; exit 0; fi
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add index.json
+          git add index.json trust.json
+          if [ -f submissions.json ]; then git add submissions.json; fi
           git commit -m "index: refresh [skip ci]"
           # Another run may have pushed meanwhile (a push to the list and the schedule can overlap): rebase
           # onto it, and when both refreshed the index, let the earlier one stand; the next run catches up.
-          git pull --rebase origin main || { git rebase --abort; echo "Another run refreshed it first."; exit 0; }
+          git pull --rebase origin main || { git rebase --abort; git reset --hard origin/main; rm -f "$RUNNER_TEMP/submissions-report.json"; echo "Another run refreshed it first."; exit 0; }
           git push
+      - name: Tell the dashboard how the ones sent in came out
+        env:
+          APPROVALS_KEY: ${{ secrets.APPROVALS_KEY }}
+        run: node tools/submissions.mjs report "$RUNNER_TEMP/submissions-report.json"

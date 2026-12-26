@@ -21,6 +21,9 @@ read live on every run with his permission, plus `sources.json`: our own picks a
 categories map to ours, and what is never listed (PC-side tools, for one). To add or fix an app, change
 `sources.json` and open a pull request; the workflow rebuilds the index when it lands.
 
+Makers can also send an app in at [jobees.org/submit](https://jobees.org/submit). The ones approved are added here
+(`tools/submissions.mjs`, kept in `submissions.json`), each held to the repository and owner that were looked at.
+
 Build it yourself:
 
     npm install    # nothing to install, the builder has no dependencies; Node 22

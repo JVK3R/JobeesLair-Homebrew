@@ -30,16 +30,20 @@
 // List lists (its repos-config.json, which it keeps up to date every hour), each in the category
 // sources.json "upstream.categories" maps its category to (null: not listed, as for PC tools). A repository
 // in sources.json "exclude" is never listed. Two names for one repository (a renamed or moved one) are listed
-// once, as sources.json names it. If the list cannot be read, the run goes on with sources.json alone.
+// once, as sources.json names it. If the list cannot be read, the run goes on with the ones it had from it last time.
 //
 // Writes index.json. Jobee'sLair reads it live from this repository and ships a copy of it in each release
 // (its `npm run homebrew:pull`), used until the live index is fetched.
+
+//   node tools/build-index.mjs --submissions   only the projects sent in on jobees.org (submissions.mjs)
 
 import fs from 'node:fs';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
 import os from 'node:os';
 import { MIN_FILE, PC_ARCHIVE, desktopBundle, helpersLast, packageFormat, pickRelease, releaseOrder } from './release-files.mjs';
+import { letIn, sameOwner, someMissing } from './trust.mjs';
+import { asApproved, notAsApproved, onlySubmissions, readApprovals, reportOf, sourcesOf, withApprovals } from './submissions.mjs';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1')), '..');
 const SOURCES = path.join(ROOT, 'sources.json');
@@ -52,6 +56,9 @@ const PARALLEL = 6;
 const META_VERSION = 2;
 
 const sources = JSON.parse(fs.readFileSync(SOURCES, 'utf8'));
+const TRUST = path.join(path.dirname(SOURCES), 'trust.json');
+const trust = fs.existsSync(TRUST) ? JSON.parse(fs.readFileSync(TRUST, 'utf8')) : { approved: [], owners: {} };
+const waiting = [];  // joined by themselves, not let in yet
 const cache = fs.existsSync(CACHE) ? JSON.parse(fs.readFileSync(CACHE, 'utf8')) : {};
 for (const key of ['archives', 'images', 'repos', 'packages']) cache[key] ??= {};
 const used = { archives: new Set(), images: new Set(), repos: new Set(), packages: new Set() };
@@ -437,6 +444,7 @@ async function upstreamApps() {
     const response = await fetch(upstream.config, { headers: { 'user-agent': UA } });
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     const config = await response.json();
+    if (!config.repos?.length) throw new Error('nothing in it');
     const names = Object.fromEntries((config.categories || []).map((category) => [category.id, category.name]));
     const ours = new Set(sources.apps.map((source) => lower(source.repo)));
     const added = [];
@@ -453,17 +461,54 @@ async function upstreamApps() {
     console.log(`${upstream.name}: ${config.repos?.length ?? 0} repositories, ${added.length} not in sources.json`);
     return added;
   } catch (error) {
-    console.log(`${upstream.name} not read (${error.message}): sources.json alone this run`);
-    return [];
+    // The ones it gave last time stand: they are read from their own repositories all the same.
+    let before = [];
+    try { before = JSON.parse(fs.readFileSync(OUTPUTS[0], 'utf8')).apps; } catch {}
+    const ours = new Set(sources.apps.map((source) => lower(source.repo)));
+    const kept = before.filter((app) => app.submitted === undefined && !ours.has(lower(app.repo)) && !excluded.has(lower(app.repo))).map((app) => ({ repo: app.repo, category: app.category, upstream: true }));
+    console.log(`${upstream.name} not read (${error.message}): sources.json and the ${kept.length} it gave last time`);
+    return kept;
   }
 }
-const listed = [...sources.apps.filter((source) => !excluded.has(lower(source.repo))), ...await upstreamApps()];
+// Only the ones let in are listed; the others are named at the end of the run. One found under a name it had before is
+// known by what GitHub says it is now: asked only while one let in is missing, and kept a week.
+async function admit(found) {
+  cache.names ??= {};
+  if (someMissing(found, trust)) {
+    for (const source of letIn(found, trust).waiting) {
+      const key = lower(source.repo);
+      if (!(Date.now() - cache.names[key]?.at < 7 * 864e5)) {
+        const repo = await api(`/repos/${source.repo}`).catch(() => undefined);
+        if (repo === undefined) continue;  // GitHub didn't say: it waits this run
+        cache.names[key] = { at: Date.now(), now: repo && { name: repo.full_name, id: repo.id, owner: repo.owner?.id } };
+      }
+      source.now = cache.names[key].now;
+    }
+  }
+  for (const [key, kept] of Object.entries(cache.names)) if (!(Date.now() - kept.at < 7 * 864e5)) delete cache.names[key];
+  const answer = letIn(found, trust);
+  waiting.push(...answer.waiting);
+  return answer.listed;
+}
+const ONLY_SUBMISSIONS = process.argv.includes('--submissions');  // a quick run: the rest of the index stays as it is
+const listed = ONLY_SUBMISSIONS ? [] : [...sources.apps.filter((source) => !excluded.has(lower(source.repo))), ...await admit(await upstreamApps())];
+
+// ---- Sent in on jobees.org and approved (submissions.mjs) ------------------------------------------------
+
+const CONSOLE_ID = 'ps5';
+const approvals = await readApprovals({ console: CONSOLE_ID, key: process.env.APPROVALS_KEY, file: path.join(path.dirname(SOURCES), 'submissions.json') });
+const sentIn = sourcesOf(approvals, { picked: new Set(sources.apps.map((source) => lower(source.repo))), excluded, categories: sources.categories });
+listed.splice(0, listed.length, ...withApprovals(listed, sentIn));
 
 // ---- One repository ------------------------------------------------------------------------------------
 
 async function build(source) {
   const repo = await api(`/repos/${source.repo}`);
   if (!repo) return { skip: 'repository not found' };
+  const changed = notAsApproved(source, repo);
+  if (changed) return { skip: changed };
+  if (!sameOwner(trust, [source.repo, repo.full_name], repo.owner?.id, repo.id)) return { skip: 'its account is not the one it was listed from: held for a look (trust.json)' };
+  source = asApproved(source, repo);
   const full = repo.full_name;
   if (excluded.has(lower(full))) return { skip: 'excluded' };
   const releases = releaseOrder((await api(`/repos/${full}/releases?per_page=6`)) || []);
@@ -553,7 +598,13 @@ async function build(source) {
     const info = await probe(raw(full, branch, p), `${full}:${p}:${sha}`);
     if (fits(info, 3_500_000) && info.width >= 1000 && info.width / info.height > 1.4) { hero = info; break; }
   }
-  const wide = pictures.filter((p) => p.width / p.height > 1.25 && p.width >= 640 && p.url !== icon?.url && p.url !== logo?.url);
+  // The screenshots sent in with it come first.
+  const given = [];
+  for (const url of source.shots ?? []) {
+    const info = await probe(url);
+    if (fits(info, 3_500_000)) given.push(info);
+  }
+  const wide = [...given, ...pictures.filter((p) => !given.some((one) => one.url === p.url))].filter((p) => p.width / p.height > 1.25 && p.width >= 640 && p.url !== icon?.url && p.url !== logo?.url);
   if (!hero && wide.length) hero = wide[0];
   const shots = wide.filter((p) => p.url !== hero?.url).slice(0, 4);
 
@@ -589,6 +640,7 @@ async function build(source) {
       files: files.slice(0, 12).map((f) => ({ name: f.name, kind: f.kind, size: f.size, url: f.url, ...(f.folder !== undefined && { folder: f.folder }), ...(f.inner && { inner: f.inner }) })),
       note: source.note || undefined,
       with: source.with || undefined,
+      submitted: source.submitted,
     },
   };
 }
@@ -622,8 +674,17 @@ results.forEach((result, index) => {
 });
 
 // Prune the cache to what this run used, so it never grows without bound.
-for (const key of ['archives', 'images', 'repos', 'packages']) for (const k of Object.keys(cache[key])) if (!used[key].has(k)) delete cache[key][k];
+if (!ONLY_SUBMISSIONS) for (const key of ['archives', 'images', 'repos', 'packages']) for (const k of Object.keys(cache[key])) if (!used[key].has(k)) delete cache[key][k];
 fs.writeFileSync(CACHE, `${JSON.stringify(cache)}\n`);
+
+// A run that could not read many repositories (GitHub's rate limit, an outage) keeps the index it had, rather than
+// writing one with those apps missing.
+const failed = results.filter((result) => result.skip?.startsWith('failed')).length;
+if (failed > Math.max(5, listed.length / 10)) {
+  console.log(`${failed} of ${listed.length} repositories could not be read: the index is left as it was`);
+  console.log(results.filter((result) => result.skip?.startsWith('failed')).slice(0, 5).map((result) => `  ${result.skip}`).join('\n'));
+  process.exit(1);
+}
 
 // The time it was built changes only with what it lists, so a daily run that finds nothing new changes nothing.
 const previous = (() => {
@@ -633,10 +694,15 @@ const previous = (() => {
     return null;
   }
 })();
+if (ONLY_SUBMISSIONS) {
+  if (!previous) throw new Error('no index to add to: run the whole build first');
+  const unread = listed.filter((source, index) => results[index].skip?.startsWith('failed')).map((source) => source.submitted);
+  apps.splice(0, apps.length, ...onlySubmissions(previous.apps, apps, unread));
+}
 const same = previous && JSON.stringify(previous.apps) === JSON.stringify(apps) && JSON.stringify(previous.categories) === JSON.stringify(sources.categories);
 const index = {
   version: 1,
-  generated: same ? previous.generated : Date.now(),
+  generated: same ? previous.generated : Math.max(Date.now(), (previous?.generated ?? 0) + 1),  // never older than the one before
   source: 'https://github.com/JVK3R/JobeesLair/tree/main/homebrew',
   ...(sources.upstream && { list: { name: sources.upstream.name, author: sources.upstream.author, url: sources.upstream.url } }),
   categories: sources.categories,
@@ -644,6 +710,18 @@ const index = {
 };
 const body = `${JSON.stringify(index)}\n`;
 for (const file of OUTPUTS) fs.writeFileSync(file, body);
+if (process.env.SUBMISSIONS_REPORT) {
+  const outcome = new Map(listed.map((source, index) => [source.submitted, results[index]]));
+  fs.writeFileSync(process.env.SUBMISSIONS_REPORT, JSON.stringify(reportOf(CONSOLE_ID, approvals, apps, outcome)));
+}
+for (const key of ['owners', 'ids']) trust[key] = Object.fromEntries(Object.entries(trust[key] ?? {}).sort(([a], [b]) => (a < b ? -1 : 1)));
+fs.writeFileSync(TRUST, `${JSON.stringify(trust, null, 1)}\n`);
+if (waiting.length) {
+  // With the name it has now, when that's another: that is the one to add.
+  const names = waiting.map(({ repo, now }) => (now && lower(now.name) !== lower(repo) ? `${repo} (now ${now.name}${lower(now.name.split('/')[0]) !== lower(repo.split('/')[0]) ? ', another account' : ''})` : repo));
+  console.log(`waiting to be let in (trust.json "approved"):\n  ${names.join('\n  ')}`);
+  if (process.env.GITHUB_STEP_SUMMARY) fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, `### Waiting to be let in\n${names.map((name) => `- ${name}`).join('\n')}\n`);
+}
 console.log(`${apps.length} apps (${(body.length / 1024).toFixed(0)} KiB), ${apps.filter((a) => a.icon && !a.iconFromAvatar).length} with their own icon, ${apps.filter((a) => a.logo).length} with a logo, ${apps.filter((a) => a.iconFromAvatar).length} with the owner's avatar, ${apps.filter((a) => !a.icon).length} without, ${apps.filter((a) => a.hero).length} with a wide picture`);
 if (passedOver.length) console.log(`releases passed over for stand-in files:\n  ${passedOver.join('\n  ')}`);
 if (skipped.length) console.log(`left out:\n  ${skipped.join('\n  ')}`);
