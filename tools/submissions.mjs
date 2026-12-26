@@ -23,8 +23,9 @@ const whole = (value) => Number.isSafeInteger(value) && value > 0;
 /** An approval as the builder uses it, or null when it isn't one. */
 export function approval(entry) {
   if (!whole(entry?.id) || !whole(entry.repoId) || !whole(entry.ownerId) || !/^[\w-]+\/[\w.-]+$/.test(entry.repo ?? '')) return null;
+  const worksOn = /^\d{1,2}\.\d{2}(-\d{1,2}\.\d{2})?$/.test(entry.worksOn ?? '') ? entry.worksOn : undefined;
   return {
-    id: entry.id, repo: entry.repo, repoId: entry.repoId, ownerId: entry.ownerId, category: String(entry.category ?? ''), description: String(entry.description ?? '').slice(0, 300),
+    worksOn, id: entry.id, repo: entry.repo, repoId: entry.repoId, ownerId: entry.ownerId, category: String(entry.category ?? ''), description: String(entry.description ?? '').slice(0, 300),
     shots: (Array.isArray(entry.shots) ? entry.shots : []).filter((url) => /^https:\/\/(raw\.githubusercontent\.com|user-images\.githubusercontent\.com|github\.com\/user-attachments)\//.test(url)).slice(0, 3),
   };
 }
@@ -55,7 +56,7 @@ export async function readApprovals({ console: name, key, file, fetch: ask = fet
 export function sourcesOf(approvals, { picked, excluded, categories }) {
   const known = new Set(categories.map((category) => category.id));
   return approvals.filter((one) => !picked.has(lower(one.repo)) && !excluded.has(lower(one.repo))).map((one) => ({
-    repo: one.repo, category: known.has(one.category) ? one.category : 'system', description: one.description, shots: one.shots, submitted: one.id, pinned: { repoId: one.repoId, ownerId: one.ownerId },
+    repo: one.repo, category: known.has(one.category) ? one.category : 'system', description: one.description, shots: one.shots, worksOn: one.worksOn, submitted: one.id, pinned: { repoId: one.repoId, ownerId: one.ownerId },
   }));
 }
 
@@ -68,8 +69,8 @@ export function withApprovals(listed, sentIn) {
 /** A source of that kind with what was approved, while the repository is the one that was; else as it was. */
 export function asApproved(source, repo) {
   if (!source.approval || notAsApproved(source.approval, repo)) return source;
-  const { category, description, shots } = source.approval;
-  return { ...source, category, description, shots, discovered: undefined };
+  const { category, description, shots, worksOn } = source.approval;
+  return { ...source, category, description, shots, worksOn, discovered: undefined };
 }
 
 /** Why the repository GitHub answered with is not the one approved, or null when it is. */

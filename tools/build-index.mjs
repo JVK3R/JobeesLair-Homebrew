@@ -638,7 +638,9 @@ async function build(source) {
         downloads: total,
       },
       files: files.slice(0, 12).map((f) => ({ name: f.name, kind: f.kind, size: f.size, url: f.url, ...(f.folder !== undefined && { folder: f.folder }), ...(f.inner && { inner: f.inner }) })),
-      note: source.note || undefined,
+      // The firmware its maker gave (jobees.org/submit): as its own field, and in the note, which 1.0 shows.
+      note: source.note || (source.worksOn && `Works on PS5 firmware ${source.worksOn.replace('-', ' to ')}, says its maker.`) || undefined,
+      worksOn: source.worksOn,
       with: source.with || undefined,
       submitted: source.submitted,
     },

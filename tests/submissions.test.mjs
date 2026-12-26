@@ -40,11 +40,14 @@ test('an approved project is built into the list, and one taken back is gone, in
   const { world, run } = place(t);
   assert.deepEqual(names(run().apps), ['maker/pick']);
   world.repos['new/app'] = { id: 700, owner: 7000 };
-  world.approved = [approved(7, 'new/app')];
+  world.approved = [approved(7, 'new/app', { worksOn: '9.00-11.00' })];
   for (const how of [['--submissions'], []]) {
     const { apps, report } = run(...how);
     assert.deepEqual(names(apps), ['maker/pick', 'new/app']);
     const app = apps[1];
+    assert.equal(app.worksOn, '9.00-11.00');
+    assert.match(PS4 ? app.about : app.note, PS4 ? /^Works on PS4 firmware 9\.00 to 11\.00, as given by the person who made it\.\n\n\S/ : /^Works on PS5 firmware 9\.00 to 11\.00, says its maker\./);
+    assert.equal(apps[0].worksOn ?? apps[0].note, undefined);
     assert.equal(app.description, 'What they wrote');
     assert.equal(app.category, 'media');
     assert.equal(app.submitted, 7);
