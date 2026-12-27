@@ -97,3 +97,12 @@ test('releases in order: a pre-release superseded by a full release is left out,
   assert.deepEqual(releaseOrder([]), []);
   assert.deepEqual(releaseOrder([{ tag_name: 'd', draft: true }]), []);
 });
+
+test('Dcord: a build dependency does not hide the latest app pre-release', () => {
+  const releases = releaseOrder([
+    { tag_name: 'deps-voice-model-1', name: 'Build dependency: voice models 1', prerelease: true, published_at: '2026-12-26T18:54:53Z' },
+    { tag_name: 'v0.8.3-alpha', prerelease: true, published_at: '2026-12-10T10:00:32Z' },
+    { tag_name: 'v0.6.0-alpha.2', published_at: '2026-10-31T10:07:02Z' },
+  ]);
+  assert.deepEqual(releases.map((r) => r.tag_name), ['v0.8.3-alpha', 'v0.6.0-alpha.2']);
+});
