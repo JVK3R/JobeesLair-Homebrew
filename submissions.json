@@ -1,4 +1,29 @@
 {
  "console": "ps5",
- "approved": []
+ "approved": [
+  {
+   "worksOn": "13.40",
+   "id": 3,
+   "repo": "prastegar/netblocker",
+   "repoId": 1507619603,
+   "ownerId": 9434623,
+   "category": "system",
+   "description": "Filter DNS, review blocked domains and manage game profiles from the PS5 Media dashboard. Requires ShadowMountPlus and a background ELF loader. PSN is blocked by default. Noncommercial use only.",
+   "shots": []
+  },
+  {
+   "worksOn": "13.60",
+   "id": 7,
+   "repo": "chongchonghaoman/psstats",
+   "repoId": 1480269500,
+   "ownerId": 54173145,
+   "category": "system",
+   "description": "Check playtime and missing trophies from your jailbroken PS5 on your phone. No PSN login needed. Online sync requires a PSStats account and internet access. Other firmware versions are unverified.",
+   "shots": [
+    "https://raw.githubusercontent.com/chongchonghaoman/psstats/master/docs/brand/banner-light.png",
+    "https://raw.githubusercontent.com/chongchonghaoman/psstats/master/docs/images/recent-games.png",
+    "https://raw.githubusercontent.com/chongchonghaoman/psstats/master/docs/images/game-trophies.png"
+   ]
+  }
+ ]
 }
