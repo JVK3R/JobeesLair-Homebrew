@@ -21,7 +21,7 @@ export function packageFormat(bytes) {
 // date: a project's side releases published later the same day (Codex-PS5's portal-* tarballs) would hide its build.
 export function releaseOrder(releases) {
   const when = (release) => Date.parse(release.published_at || release.created_at || '') || 0;
-  const live = releases.filter((release) => !release.draft);
+  const live = releases.filter((release) => !release.draft && !release.name?.startsWith('Build dependency:'));
   const newestFull = Math.max(0, ...live.filter((release) => !release.prerelease).map(when));
   return live.filter((release) => !release.prerelease || when(release) > newestFull);
 }
